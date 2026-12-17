@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>Vigie</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.hichems0.vigie</string>
+    <key>CFBundleName</key>
+    <string>Vigie</string>
+    <key>CFBundleDisplayName</key>
+    <string>Vigie</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Vigie watches the room with the camera and detects movement.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Vigie sends you alerts, photos and video clips through the Messages app.</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
