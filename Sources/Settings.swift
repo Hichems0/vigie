@@ -19,6 +19,8 @@ enum Keys {
     static let armed = "armed"
     static let lastDailyStatus = "lastDailyStatus"
     static let loginItemSetUp = "loginItemSetUp"
+    static let setupDone = "setupDone"
+    static let setupTestOK = "setupTestOK"
 }
 
 enum Settings {

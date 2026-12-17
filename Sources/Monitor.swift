@@ -28,6 +28,8 @@ final class Monitor: ObservableObject {
     @Published private(set) var eventsToday = 0
     @Published private(set) var lastSendError: String?
     @Published private(set) var lastSendOK: Date?
+    @Published private(set) var lastSendResultAt: Date?
+    @Published private(set) var cameraProblem: String?
     @Published private(set) var commandAccess: CommandListener.Access = .disabled
     @Published private(set) var cameraName = ""
 
@@ -79,6 +81,7 @@ final class Monitor: ObservableObject {
             DispatchQueue.main.async {
                 self?.lastSendError = error
                 if error == nil { self?.lastSendOK = Date() }
+                self?.lastSendResultAt = Date()
             }
         }
         commands.onCommand = { [weak self] command in self?.handleCommand(command) }
@@ -461,9 +464,11 @@ final class Monitor: ObservableObject {
             phase = .armed
         }
         let isArmed = armed
+        let problem = cameraError
         DispatchQueue.main.async {
             self.phase = phase
             self.isArmed = isArmed
+            self.cameraProblem = problem
         }
     }
 }

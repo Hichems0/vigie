@@ -29,46 +29,36 @@ Intel Macs with macOS 13 Ventura or newer.
 - **Keeps the Mac awake** while watching (the screen can turn off, that is fine).
 - Photos and clips are kept in `Pictures/Vigie`, oldest deleted first above 2 GB (you can change this).
 
-## Install on the home Mac
+## Quick start on the home Mac (2 minutes)
 
-1. On the home Mac, open **https://github.com/Hichems0/vigie/releases/latest** (sign in to GitHub: the repo is private) and download **Vigie.zip**.
-   You can also just AirDrop `Vigie.zip` from your other Mac.
-2. Double-click the zip, then drag **Vigie** into **Applications**.
-3. Open Vigie. The app is not signed by Apple, so macOS blocks it the first time:
-   go to **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to the Vigie message.
-   (Or run this once in Terminal: `xattr -dr com.apple.quarantine /Applications/Vigie.app`)
+**1. Install.** Open **Terminal** (Cmd + Space, type `Terminal`, press Enter), paste this line and press Enter:
 
-A camera icon appears in the menu bar and the Settings window opens.
+```bash
+curl -fsSL https://raw.githubusercontent.com/Hichems0/vigie/main/install.sh | bash
+```
 
-## First setup (about 10 minutes, at home)
+It downloads Vigie, puts it in Applications and opens it. You can close Terminal afterwards.
 
-1. **Messages**: open the Messages app on the home Mac and check it is signed in with your Apple account (Messages > Settings > iMessage).
-2. **Recipient**: in Vigie Settings, type your iPhone number in **Send alerts to** (for example `+33 6 12 34 56 78`).
-3. Click **Send Test Message**. macOS asks two things, answer **Allow / OK** to both:
-   - Vigie wants to use the **camera**
-   - Vigie wants to **control Messages** (this is how it sends the iMessages)
+**2. Follow the setup window.** It has 3 steps:
 
-   Your iPhone should get a text and a photo. Check that it **buzzes** (shows a notification):
-   since the Mac sends from your own Apple account to your own number, the message lands in the
-   conversation with yourself. If your phone shows it but does not notify you, see Troubleshooting.
-4. **Remote commands**: Settings > Remote commands > **Open Full Disk Access Settings**, click **+**,
-   pick **Vigie** in Applications, switch it on, then quit Vigie (menu > Quit) and open it again.
-   The row should then say "Reading Messages: OK". (Vigie needs this to read the commands you send; it only
-   looks at one-word messages in the conversation with the alert number.)
-5. **Aim and tune**: menu > **Show Camera…**. Point the Mac at the room. Red squares show what Vigie sees as
-   movement. Walk in front: the motion value must go above the threshold. Sit still: it must stay below.
-   Move the slider if needed (lower = more sensitive).
+1. Type your iPhone number, click **Send Test**. When macOS asks to use the **camera** and to
+   **control Messages**, click **Allow / OK**. Your iPhone gets a text and a photo.
+2. *Optional:* **Allow…** lets you text commands (`photo`, `status`…) to the Mac. Drag Vigie from the
+   Finder window into the Full Disk Access list and switch it on.
+3. Click **Start Watching**. You have 1 minute to leave the room.
 
-## Before you leave
+**3. Leave the Mac plugged in, lid open.** The screen can be dark or locked. Done.
 
-- [ ] Mac **plugged in**, **lid open** (closing a MacBook's lid puts it to sleep, so no camera). You can turn the screen brightness down to zero.
-- [ ] Wi-Fi works (alerts need internet).
-- [ ] MacBook: System Settings > Battery > Options > **Prevent automatic sleeping on power adapter when the display is off**: on (Vigie already keeps the Mac awake; this is a second safety).
-- [ ] Desktop Mac (iMac, Mac mini): System Settings > Energy > **Start up automatically after a power failure**: on.
-- [ ] Rehearsal: menu > **Arm**, lock the screen (Ctrl + Cmd + Q), leave, walk back in after the delay. You should get the alert, the photo and the clip. Then text `status` and `photo` from your phone.
-- [ ] Menu > **Arm** for real. You have 1 minute (changeable in Settings) to leave the room.
+The home Mac must be signed in to Messages with your Apple account (it normally is).
+To update later, run the same Terminal line again.
 
-You can lock the screen while Vigie watches. Do not log out and do not quit Vigie.
+## Good to know
+
+- Closing a MacBook's lid puts it to sleep: no camera. Keep it open.
+- Vigie keeps the Mac awake by itself while watching. You can lock the screen (Ctrl + Cmd + Q). Do not log out or quit Vigie.
+- Best check before you go: after Start Watching, walk back into the room. You should get the alert, the photo and the clip. Then text `status` from your phone.
+- Desktop Mac (iMac, Mac mini): System Settings > Energy > **Start up automatically after a power failure**: on.
+- **Show Camera…** in the menu bar shows what Vigie sees, with moving areas in red, and a slider to make it more or less sensitive.
 
 ## Troubleshooting
 
@@ -77,7 +67,7 @@ You can lock the screen while Vigie watches. Do not log out and do not quit Vigi
   type another number or Apple ID email in **Send alerts to** (a family member, or a second Apple ID you are signed in to on the phone).
 - **"Vigie may not control Messages"**: System Settings > Privacy & Security > Automation > Vigie > switch on **Messages**.
 - **Camera access is off**: System Settings > Privacy & Security > Camera > switch on **Vigie**.
-- **Remote commands do nothing**: check Full Disk Access (setup step 4) and send the command alone, for example just `photo`.
+- **Remote commands do nothing**: check Full Disk Access (step 2 of the setup window, menu > Setup Assistant…) and send the command alone, for example just `photo`.
 - **After a power cut the Mac did not come back**: if FileVault is on, a Mac that fully shut down waits for your password
   before macOS starts, so Vigie cannot start. A MacBook on battery usually survives short cuts.
 - After installing a new version, macOS may ask for the camera and Messages permissions again.

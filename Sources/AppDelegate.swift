@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let monitor = Monitor()
     private var settingsWindow: NSWindow?
     private var previewWindow: NSWindow?
+    private var setupWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
 
         monitor.startup()
-        if Settings.recipient.isEmpty { showSettings() }
+        if !UserDefaults.standard.bool(forKey: Keys.setupDone) { showSetup() }
     }
 
     // MARK: - Menu bar
@@ -82,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(item("Send Test Message", symbol: "paperplane", action: #selector(sendTest)))
         menu.addItem(.separator())
         menu.addItem(item("Open Recordings Folder", symbol: "folder", action: #selector(openFolder)))
+        menu.addItem(item("Setup Assistant…", symbol: "checklist", action: #selector(showSetup)))
         menu.addItem(item("Settings…", symbol: "gearshape", action: #selector(showSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(item("Quit Vigie", symbol: nil, action: #selector(quit), key: "q"))
@@ -133,6 +135,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func showSetup() {
+        if setupWindow == nil {
+            let view = SetupView(
+                monitor: monitor,
+                onShowCamera: { [weak self] in self?.showPreview() },
+                onRestart: { [weak self] in self?.relaunch() },
+                onDone: { [weak self] in self?.setupWindow?.close() })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Vigie"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            setupWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        setupWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Reopens the app (needed after granting Full Disk Access). Watching state is kept.
+    private func relaunch() {
+        let reopen = Process()
+        reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+        reopen.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? reopen.run()
+        NSApp.terminate(nil)
     }
 
     @objc private func showPreview() {
