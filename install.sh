@@ -38,8 +38,8 @@ echo "Installed in $DEST."
 
 # ---------------------------------------------------------------- Tailscale
 step "2/3  Tailscale (private link between your devices, free)"
-if [ -d /Applications/Tailscale.app ]; then
-  echo "Already installed."
+if [ -d /Applications/Tailscale.app ] || command -v tailscale >/dev/null 2>&1 || pgrep -x tailscaled >/dev/null; then
+  echo "Already installed, nothing to do."
 else
   echo "Downloading from tailscale.com…"
   curl -fsSL "https://pkgs.tailscale.com/stable/Tailscale-latest-macos.pkg" -o "$TMP/Tailscale.pkg"
@@ -71,7 +71,8 @@ open "$DEST/Vigie.app"
 
 echo
 echo "${BOLD}Almost done:${RESET}"
-echo "  1. Tailscale: click its icon in the menu bar (top right of the screen) and log in."
+echo "  1. Tailscale: click its icon in the menu bar (top right of the screen) and log in"
+echo "     (if it was already set up, just check it says Connected)."
 echo "     If macOS asks to allow a VPN configuration or a system extension, allow it."
 echo "  2. iPhone: install Tailscale from the App Store and log in with the same account."
 echo "  3. Follow the Vigie window. You can close Terminal."
