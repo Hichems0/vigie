@@ -15,6 +15,8 @@ final class MotionDetector {
     let cols = 64
     /// How much a cell's brightness (0-255) must differ from the background to count as changed.
     var cellThreshold: Float = 22
+    /// Cells to ignore; applied only when its grid matches the camera's.
+    var zones: Zones?
 
     private var background: [Float] = []
 
@@ -63,10 +65,12 @@ final class MotionDetector {
         for i in 0..<count { meanShift += current[i] - background[i] }
         meanShift /= Float(count)
 
+        let ignored = zones.flatMap { $0.cols == cols && $0.rows == rows ? $0.mask : nil }
         var raw = [Bool](repeating: false, count: count)
-        for i in 0..<count {
+        for i in 0..<count where ignored?[i] != true {
             raw[i] = abs(current[i] - background[i] - meanShift) > cellThreshold
         }
+        let watched = max(1, count - (ignored?.filter { $0 }.count ?? 0))
 
         // Ignore isolated cells (noise): keep a changed cell only if a neighbour changed too.
         var mask = [Bool](repeating: false, count: count)
@@ -83,7 +87,7 @@ final class MotionDetector {
                 }
             }
         }
-        let fraction = Double(changed) / Double(count)
+        let fraction = Double(changed) / Double(watched)
 
         // Learn the scene: fast while warming up, slowly where something moves so a person
         // standing still is not absorbed into the background within seconds.

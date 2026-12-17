@@ -26,12 +26,14 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set up Vigie").font(.title2.weight(.semibold))
-                Text("Three steps, about two minutes.").foregroundStyle(.secondary)
+                Text("Four short steps. Steps 2 and 3 are optional.").foregroundStyle(.secondary)
             }
 
             stepOne
             Divider()
             stepTwo
+            Divider()
+            stepLive
             Divider()
             stepThree
         }
@@ -125,11 +127,37 @@ struct SetupView: View {
         }
     }
 
-    // MARK: Step 3
+    // MARK: Step 3 (live video)
+
+    private var stepLive: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header(3, "Live video on your phone", done: monitor.liveLink != nil, optional: true)
+            if monitor.liveLink != nil {
+                Text("Tailscale is connected. Text live to this Mac at any time to get the link, or send it now.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Send the Live Link to My Phone") { monitor.sendLiveLink() }
+                        .disabled(!hasRecipient)
+                }
+            } else {
+                Text("Uses Tailscale, a free private network between your devices. Click the Tailscale icon in the menu bar at the top of the screen and sign in. On your iPhone, install Tailscale from the App Store and sign in with the same account.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button(FileManager.default.fileExists(atPath: "/Applications/Tailscale.app") ? "Open Tailscale" : "Get Tailscale") {
+                    if FileManager.default.fileExists(atPath: "/Applications/Tailscale.app") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Tailscale.app"))
+                    } else if let url = URL(string: "https://tailscale.com/download/mac") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Step 4
 
     private var stepThree: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header(3, "Place the Mac and start", done: false)
+            header(4, "Place the Mac and start", done: false)
             VStack(alignment: .leading, spacing: 6) {
                 Label("Plugged in", systemImage: "powerplug")
                 Label("Lid open (the screen can be dark)", systemImage: "laptopcomputer")

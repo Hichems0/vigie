@@ -6,7 +6,7 @@ import SQLite3
 final class CommandListener {
     enum Access: Equatable { case ok, needsFullDiskAccess, disabled, noRecipient }
 
-    static let commands: Set<String> = ["status", "photo", "video", "arm", "disarm", "help"]
+    static let commands: Set<String> = ["status", "photo", "video", "live", "arm", "disarm", "help"]
 
     var onCommand: ((String) -> Void)?
     var onAccess: ((Access) -> Void)?

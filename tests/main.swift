@@ -2,6 +2,7 @@
 // Run: ./tests/run.sh
 import AVFoundation
 import AppKit
+import Network
 import CoreImage
 import CoreVideo
 
@@ -112,6 +113,83 @@ for text in ["photo", "status", String(repeating: "long message ", count: 20)] {
     let archived = NSArchiver.archivedData(withRootObject: NSAttributedString(string: text))
     check(CommandListener.decodeAttributedBody(archived) == text, "attributedBody decoded (\(text.count) chars)")
 }
+
+
+// MARK: Ignored zones
+let zoned = MotionDetector()
+for _ in 0..<15 { _ = zoned.analyze(scene(), fastLearn: true) }
+// Ignore the right half of the image, then walk a person there: no motion.
+var zoneMask = [Bool](repeating: false, count: 64 * 36)
+for r in 0..<36 { for c in 32..<64 { zoneMask[r * 64 + c] = true } }
+zoned.zones = Zones(cols: 64, rows: 36, mask: zoneMask)
+var inZone = 0.0
+for step in 0..<4 { inZone = max(inZone, zoned.analyze(scene(person: (800 + step * 30, 200)), fastLearn: false)!.fraction * 100) }
+check(inZone < 0.2, String(format: "movement inside an ignored area is ignored (max %.2f %%)", inZone))
+let outZone = zoned.analyze(scene(person: (200, 200)), fastLearn: false)!.fraction * 100
+check(outZone > 3, String(format: "movement outside the ignored area still counts (%.1f %%)", outZone))
+
+// MARK: Live server
+UserDefaults.standard.register(defaults: [Keys.liveToken: "testtoken1234567890abcdefgh"])
+let token = Settings.liveToken
+check(token == "testtoken1234567890abcdefgh", "live token read from settings")
+check(LiveServer.isAllowedIPv4([100, 101, 1, 2]), "Tailscale address 100.101.1.2 allowed")
+check(LiveServer.isAllowedIPv4([127, 0, 0, 1]), "this Mac (127.0.0.1) allowed")
+check(!LiveServer.isAllowedIPv4([192, 168, 1, 5]), "home Wi-Fi address 192.168.1.5 refused")
+check(!LiveServer.isAllowedIPv4([100, 128, 0, 1]), "100.128.0.1 (outside Tailscale range) refused")
+check(LiveServer.isAllowed(.hostPort(host: .ipv6(IPv6Address("fd7a:115c:a1e0::1")!), port: 1)), "Tailscale IPv6 allowed")
+check(!LiveServer.isAllowed(.hostPort(host: .ipv6(IPv6Address("fe80::1")!), port: 1)), "other IPv6 refused")
+
+let server = LiveServer()
+var actions: [String] = []
+var viewers: [Int] = []
+let serverReady = DispatchSemaphore(value: 0)
+server.onStateChanged = { error in if error == nil { serverReady.signal() } }
+server.onAction = { actions.append($0) }
+server.onViewersChanged = { viewers.append($0) }
+server.statusJSON = { Data(#"{"state":"Watching","armed":true}"#.utf8) }
+server.start()
+check(serverReady.wait(timeout: .now() + 5) == .success, "live server listening on port \(LiveServer.port)")
+
+func curl(_ path: String, seconds: Int = 3) -> (code: String, body: Data) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+    let bodyFile = out.appendingPathComponent("curl-body")
+    try? FileManager.default.removeItem(at: bodyFile)
+    p.arguments = ["-s", "-o", bodyFile.path, "-w", "%{http_code}", "--max-time", "\(seconds)", "http://127.0.0.1:\(LiveServer.port)\(path)"]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    try? p.run()
+    p.waitUntilExit()
+    let code = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    return (code, (try? Data(contentsOf: bodyFile)) ?? Data())
+}
+
+check(curl("/?k=wrong").code == "403", "wrong token refused (403)")
+check(curl("/stream").code == "403", "no token refused (403)")
+let pageResult = curl("/?k=\(token)")
+check(pageResult.code == "200" && String(decoding: pageResult.body, as: UTF8.self).contains("Vigie live"), "live page served")
+check(String(decoding: curl("/status?k=\(token)").body, as: UTF8.self).contains("Watching"), "status JSON served")
+_ = curl("/action?do=arm&k=\(token)")
+_ = curl("/action?do=format-disk&k=\(token)")
+Thread.sleep(forTimeInterval: 0.2)
+check(actions == ["arm"], "page button reaches the app, unknown actions refused (\(actions))")
+
+// Stream: feed frames while curl reads for 2 seconds.
+let jpegData = try! Data(contentsOf: jpg)
+let feeder = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "feeder"))
+feeder.schedule(deadline: .now(), repeating: 0.1)
+feeder.setEventHandler { server.broadcast(jpegData) }
+feeder.resume()
+let streamResult = curl("/stream?k=\(token)", seconds: 2)
+feeder.cancel()
+let body = streamResult.body
+let frameCount = body.count / max(1, jpegData.count)
+let hasJPEG = body.range(of: Data([0xFF, 0xD8, 0xFF])) != nil
+check(String(decoding: body.prefix(200), as: UTF8.self).contains("--vigieframe") && hasJPEG && frameCount >= 5,
+      "MJPEG stream sends JPEG frames (\(frameCount) frames in 2 s)")
+Thread.sleep(forTimeInterval: 0.5)
+check(viewers.first == 1 && viewers.last == 0, "viewer count goes up then back to 0 when the viewer leaves (\(viewers))")
+server.stop()
 
 print(PowerState.current().description)
 print(failures == 0 ? "\nAll checks passed." : "\n\(failures) check(s) failed.")

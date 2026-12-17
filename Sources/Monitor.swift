@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import CoreImage
+import ImageIO
 
 struct PreviewFrame {
     let image: CGImage
@@ -32,6 +33,9 @@ final class Monitor: ObservableObject {
     @Published private(set) var cameraProblem: String?
     @Published private(set) var commandAccess: CommandListener.Access = .disabled
     @Published private(set) var cameraName = ""
+    @Published private(set) var liveLink: String?
+    @Published private(set) var liveViewers = 0
+    @Published private(set) var liveError: String?
 
     let messenger = Messenger()
     private let queue = DispatchQueue(label: "app.vigie.monitor", qos: .userInitiated)
@@ -39,6 +43,7 @@ final class Monitor: ObservableObject {
     private let detector = MotionDetector()
     private let recorder = ClipRecorder()
     private let commands = CommandListener()
+    private let live = LiveServer()
     private let ciContext = CIContext()
     private let launchedAt = Date()
 
@@ -67,6 +72,9 @@ final class Monitor: ObservableObject {
     private var activity: NSObjectProtocol?
     private var timer: DispatchSourceTimer?
     private var lastCleanup = Date.distantPast
+    private var liveViewersQ = 0
+    private var lastLiveFrame = Date.distantPast
+    private var lastHeartbeat = Date.distantPast
 
     init() {
         camera = Camera(queue: queue)
@@ -87,6 +95,21 @@ final class Monitor: ObservableObject {
         commands.onCommand = { [weak self] command in self?.handleCommand(command) }
         commands.onAccess = { [weak self] access in DispatchQueue.main.async { self?.commandAccess = access } }
         commands.start()
+
+        live.onViewersChanged = { [weak self] count in
+            guard let self else { return }
+            self.queue.async {
+                self.liveViewersQ = count
+                self.updateCamera()
+            }
+            DispatchQueue.main.async { self.liveViewers = count }
+        }
+        live.onAction = { [weak self] action in self?.handleWebAction(action) }
+        live.statusJSON = { [weak self] in self?.queue.sync { self?.statusJSONQ() } ?? Data("{}".utf8) }
+        live.onStateChanged = { [weak self] error in DispatchQueue.main.async { self?.liveError = error } }
+        applyLiveSetting()
+        reloadZones()
+        refreshLink()
 
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 5, repeating: 30)
@@ -133,6 +156,38 @@ final class Monitor: ObservableObject {
 
     func settingsChanged() {
         commands.refresh()
+        applyLiveSetting()
+        refreshLink()
+        queue.async { self.updateActivity() }
+    }
+
+    func reloadZones() {
+        let zones = Zones.load()
+        queue.async { self.detector.zones = zones }
+    }
+
+    /// Sends the live view link by iMessage (it only opens on devices signed in to Tailscale).
+    func sendLiveLink() {
+        queue.async { self.messenger.send(text: self.liveLinkMessage()) }
+    }
+
+    private func applyLiveSetting() {
+        if Settings.liveEnabled { live.start() } else { live.stop() }
+    }
+
+    private func refreshLink() {
+        let link = Settings.liveEnabled ? LiveServer.link() : nil
+        DispatchQueue.main.async { if self.liveLink != link { self.liveLink = link } }
+    }
+
+    private func liveLinkMessage() -> String {
+        guard Settings.liveEnabled else {
+            return "Vigie: live view is switched off in Settings."
+        }
+        guard let link = LiveServer.link() else {
+            return "Vigie: live view needs Tailscale, and Tailscale is not connected on \(Settings.computerName)."
+        }
+        return "Vigie live view (open it with Tailscale switched on, on this phone):\n\(link)"
     }
 
     // MARK: - Arming
@@ -164,7 +219,8 @@ final class Monitor: ObservableObject {
     // MARK: - Camera lifecycle
 
     private func updateCamera() {
-        let needed = armed || previewOpen || photoRequest != nil || videoRequest != nil || recorder.isRecording
+        let needed = armed || previewOpen || liveViewersQ > 0 || photoRequest != nil || videoRequest != nil
+            || recorder.isRecording
         if needed, !cameraRunning, !cameraStarting {
             cameraStarting = true
             camera.start(deviceID: Settings.cameraID) { [weak self] error in
@@ -224,7 +280,7 @@ final class Monitor: ObservableObject {
 
     /// Keeps the Mac awake (no idle sleep, no App Nap) while watching.
     private func updateActivity() {
-        let wanted = armed || cameraRunning
+        let wanted = armed || cameraRunning || Settings.keepAwake
         if wanted, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Vigie is watching for motion")
@@ -260,6 +316,16 @@ final class Monitor: ObservableObject {
         if warm, let caption = videoRequest, !recorder.isRecording {
             videoRequest = nil
             startClip(with: buffer, caption: caption)
+        }
+
+        if liveViewersQ > 0, now.timeIntervalSince(lastLiveFrame) >= 0.15 {
+            lastLiveFrame = now
+            let scaled = CIImage(cvPixelBuffer: pb).transformed(by: CGAffineTransform(scaleX: 0.75, y: 0.75))
+            let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+            if let space = CGColorSpace(name: CGColorSpace.sRGB),
+               let jpeg = ciContext.jpegRepresentation(of: scaled, colorSpace: space, options: [quality: 0.55]) {
+                live.broadcast(jpeg)
+            }
         }
 
         // Motion analysis about 10 times a second is plenty.
@@ -365,6 +431,8 @@ final class Monitor: ObservableObject {
                     self.armQ(delay: 0)
                     self.messenger.send(text: "Vigie: armed. Watching now.")
                 }
+            case "live":
+                self.messenger.send(text: self.liveLinkMessage())
             case "disarm":
                 self.disarmQ()
                 self.messenger.send(text: "Vigie: disarmed. The camera is off. Send \"arm\" to watch again.")
@@ -374,10 +442,50 @@ final class Monitor: ObservableObject {
                     status: is it watching, events today, power, disk
                     photo: take a photo now
                     video: record a \(Settings.clipSeconds)-second clip now
+                    live: link to watch the camera live (needs Tailscale)
                     arm / disarm: start or stop watching
                     """)
             }
         }
+    }
+
+    /// Buttons on the live page: no iMessage reply, the page shows the new state itself.
+    private func handleWebAction(_ action: String) {
+        queue.async {
+            switch action {
+            case "arm": if !self.armed { self.armQ(delay: 0) }
+            case "disarm": self.disarmQ()
+            case "photo":
+                self.photoRequest = "Vigie: photo at {time}."
+                self.updateCamera()
+            default: break
+            }
+        }
+    }
+
+    private func statusJSONQ() -> Data {
+        let now = Date()
+        let count = dayKey == Fmt.day(now) ? dayCount : 0
+        let state: String
+        if !armed {
+            state = "Not watching"
+        } else if armingUntil != nil {
+            state = "Arming"
+        } else {
+            state = cameraRunning ? "Watching" : "Camera problem"
+        }
+        var lines: [String] = []
+        lines.append(count == 0 ? "No motion today."
+            : "\(count) motion event\(count == 1 ? "" : "s") today, last at \(lastMotionQ.map { Fmt.shortTime($0) } ?? "?").")
+        lines.append(PowerState.current().description)
+        lines.append(String(format: "Free disk: %.1f GB.", Media.freeDiskGB()))
+        let object: [String: Any] = [
+            "state": state,
+            "armed": armed,
+            "arming": armingUntil != nil,
+            "summary": lines.joined(separator: "\n"),
+        ]
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
     }
 
     private func statusText(title: String) -> String {
@@ -417,6 +525,12 @@ final class Monitor: ObservableObject {
         }
         checkPower()
         checkDailyStatus(now)
+        refreshLink()
+        updateActivity()
+        if let url = Settings.heartbeatURL, now.timeIntervalSince(lastHeartbeat) >= 300 {
+            lastHeartbeat = now
+            URLSession.shared.dataTask(with: url) { _, _, _ in }.resume()
+        }
         if now.timeIntervalSince(lastCleanup) > 600 {
             lastCleanup = now
             Media.enforceLimit(megabytes: Settings.storageLimitMB)

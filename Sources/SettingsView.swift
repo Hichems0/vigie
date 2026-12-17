@@ -18,6 +18,9 @@ struct SettingsView: View {
     @AppStorage(Keys.remoteCommands) private var remoteCommands = true
     @AppStorage(Keys.resumeAfterRestart) private var resumeAfterRestart = true
     @AppStorage(Keys.storageLimitMB) private var storageLimit = 2000
+    @AppStorage(Keys.liveEnabled) private var liveEnabled = true
+    @AppStorage(Keys.keepAwake) private var keepAwake = true
+    @AppStorage(Keys.heartbeatURL) private var heartbeatURL = ""
 
     @State private var cameras: [(id: String, name: String)] = []
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -103,6 +106,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Live video in your phone's browser", isOn: $liveEnabled)
+                    .onChange(of: liveEnabled) { _ in monitor.settingsChanged() }
+                if liveEnabled {
+                    LiveLinkRow(monitor: monitor)
+                }
+                Toggle("Keep this Mac awake (needed to reach it remotely)", isOn: $keepAwake)
+                    .onChange(of: keepAwake) { _ in monitor.settingsChanged() }
+                TextField("Offline alert address", text: $heartbeatURL, prompt: Text("Optional, e.g. https://hc-ping.com/…"))
+                Text("Vigie calls this address every 5 minutes. A free service such as healthchecks.io then warns you if the calls stop (Mac off or no internet).")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Live view and remote access")
+            }
+
+            Section {
                 Toggle("Open Vigie at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { enabled in setLaunchAtLogin(enabled) }
                 if let loginError {
@@ -174,5 +192,59 @@ struct SettingsView: View {
         }
         let actual = SMAppService.mainApp.status == .enabled
         if actual != enabled { launchAtLogin = actual }
+    }
+}
+
+/// Live link status: the link with Copy / Send buttons, or how to get Tailscale running.
+struct LiveLinkRow: View {
+    @ObservedObject var monitor: Monitor
+    @State private var copied = false
+
+    private var tailscaleInstalled: Bool {
+        FileManager.default.fileExists(atPath: "/Applications/Tailscale.app")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let link = monitor.liveLink {
+                Label("Tailscale connected. Viewers now: \(monitor.liveViewers)", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(link)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                HStack {
+                    Button("Send Link to My Phone") { monitor.sendLiveLink() }
+                    Button(copied ? "Copied" : "Copy Link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link, forType: .string)
+                        copied = true
+                    }
+                    Button("Open") {
+                        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+                    }
+                }
+            } else {
+                Label("Tailscale is not connected on this Mac.", systemImage: "network")
+                    .foregroundStyle(.orange)
+                Text(tailscaleInstalled
+                     ? "Click the Tailscale icon in the menu bar and sign in. Do the same on your iPhone with the Tailscale app, same account."
+                     : "Tailscale makes this Mac reachable from your phone, privately. Install it, sign in, and do the same on your iPhone.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if tailscaleInstalled {
+                    Button("Open Tailscale") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Tailscale.app"))
+                    }
+                } else {
+                    Button("Get Tailscale") {
+                        if let url = URL(string: "https://tailscale.com/download/mac") { NSWorkspace.shared.open(url) }
+                    }
+                }
+            }
+            if let error = monitor.liveError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        }
     }
 }
